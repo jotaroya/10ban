@@ -1,9 +1,16 @@
 @import "tailwindcss";
 
+/* app/globals.css */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 少しだけ見た目を補強（任意） */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg-grad-from: #fafafa;
+  --bg-grad-to: #ffffff;
 }
+
 
 @theme inline {
   --color-background: var(--background);
@@ -19,8 +26,9 @@
   }
 }
 
-body {
+html, body {
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+  height: 100%;
 }
