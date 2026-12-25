@@ -1,16 +1,18 @@
 "use client";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useState } from "react";
+import { useAudioPlayer, type Player } from "./useAudioPlayer";
 
 // ===============================================
 // リスニング10番勝負｜App Router / Tailwind UI 改良版（第1回ボタン表示修正）
 // 置き場所: 10ban/public/audio/リスニング10番勝負Part{1..5}/{part}-{1..10}.mp3
 // ===============================================
 
+const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 const PART_COUNT = 5;
 const TRACKS_PER_PART = 10;
 
 function buildSrc(part: number, track: number) {
-  return `/audio/リスニング10番勝負Part${part}/${part}-${track}.mp3`;
+  return `${BASE_PATH}/audio/リスニング10番勝負Part${part}/${part}-${track}.mp3`;
 }
 
 // 共通のボタンスタイル
@@ -33,51 +35,20 @@ export default function ListeningApp() {
   const [screen, setScreen] = useState<"top" | "player">("top");
   const [part, setPart] = useState(1);
   const [track, setTrack] = useState(1);
-  const [rate, setRate] = useState(1);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const player = useAudioPlayer();
 
-  const src = useMemo(() => buildSrc(part, track), [part, track]);
-
-  useEffect(() => {
-    if (audioRef.current) audioRef.current.playbackRate = rate;
-  }, [rate]);
-
-  useEffect(() => {
-    if (!audioRef.current) return;
-    setIsPlaying(false);
-    audioRef.current.pause();
-    audioRef.current.currentTime = 0;
-  }, [src]);
-
-  const onPlayPause = async () => {
-    const a = audioRef.current;
-    if (!a) return;
-    if (a.paused) {
-      await a.play().catch(() => {});
-      setIsPlaying(true);
-    } else {
-      a.pause();
-      setIsPlaying(false);
-    }
-  };
-
-  const seek = (delta: number) => {
-    const a = audioRef.current;
-    if (!a) return;
-    const dur = a.duration || Infinity;
-    a.currentTime = Math.max(0, Math.min(dur, a.currentTime + delta));
-  };
-
-  const restart = () => {
-    if (audioRef.current) audioRef.current.currentTime = 0;
+  const open = (p: number, t: number) => {
+    player.load(buildSrc(p, t));
+    setPart(p);
+    setTrack(t);
+    setScreen("player");
   };
 
   const gotoNext = () => {
     let np = part, nt = track + 1;
     if (nt > TRACKS_PER_PART) { np = part + 1; nt = 1; }
     if (np > PART_COUNT) { np = 1; nt = 1; }
-    setPart(np); setTrack(nt); setScreen("player");
+    open(np, nt);
   };
 
   return (
@@ -92,26 +63,21 @@ export default function ListeningApp() {
           <p className="mt-2 text-sm text-neutral-600">Part と「第何回」を選んで再生。3秒スキップ・速度調整に対応。</p>
         </header>
 
+        <audio {...player.audioProps} />
+
         {screen === "top" ? (
           <TopScreen
             part={part}
             track={track}
-            onSelect={(p, t) => { setPart(p); setTrack(t); setScreen("player"); }}
+            onSelect={open}
           />
         ) : (
           <PlayerScreen
             part={part}
             track={track}
-            src={src}
-            rate={rate}
-            setRate={setRate}
-            isPlaying={isPlaying}
-            onPlayPause={onPlayPause}
-            onSeek={seek}
-            onRestart={restart}
+            player={player}
             onNext={gotoNext}
-            onTop={() => setScreen("top")}
-            audioRef={audioRef}
+            onTop={() => { player.stop(); setScreen("top"); }}
           />
         )}
       </div>
@@ -156,19 +122,7 @@ function TopScreen({ part, track, onSelect }: { part: number; track: number; onS
   );
 }
 
-function PlayerScreen({ part, track, src, rate, setRate, isPlaying, onPlayPause, onSeek, onRestart, onNext, onTop, audioRef }: { part: number; track: number; src: string; rate: number; setRate: React.Dispatch<React.SetStateAction<number>>; isPlaying: boolean; onPlayPause: () => void; onSeek: (d: number) => void; onRestart: () => void; onNext: () => void; onTop: () => void; audioRef: React.RefObject<HTMLAudioElement | null>; }) {
-  const [progress, setProgress] = useState(0);
-  const [duration, setDuration] = useState(0);
-
-  const onTimeUpdate = () => {
-    const a = audioRef.current;
-    if (!a || !a.duration) return;
-    setProgress((a.currentTime / a.duration) * 100);
-  };
-  const onLoaded = () => {
-    const a = audioRef.current; if (!a) return; setDuration(a.duration || 0); setProgress(0);
-  };
-
+function PlayerScreen({ part, track, player, onNext, onTop }: { part: number; track: number; player: Player; onNext: () => void; onTop: () => void; }) {
   return (
     <div className="space-y-4">
       {/* ナビ */}
@@ -180,56 +134,79 @@ function PlayerScreen({ part, track, src, rate, setRate, isPlaying, onPlayPause,
         <Btn onClick={onNext}>次の問題へ →</Btn>
       </div>
 
-      {/* プレーヤーカード */}
-      <div className="rounded-2xl bg-white shadow p-5">
-        <audio ref={audioRef} src={src} onTimeUpdate={onTimeUpdate} onLoadedMetadata={onLoaded} className="w-full" />
-
-        {/* プログレスバー */}
-        <div className="mt-4 h-3 w-full rounded-full bg-neutral-200 overflow-hidden">
-          <div className="h-full bg-emerald-500 transition-all" style={{ width: `${progress}%` }} />
-        </div>
-
-        {/* コントロール */}
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Btn onClick={() => onSeek(-3)}>3秒前</Btn>
-          <Btn onClick={onPlayPause} variant="solid" className="min-w-28">
-            {isPlaying ? "一時停止" : "再生"}
-          </Btn>
-          <Btn onClick={() => onSeek(3)}>3秒後</Btn>
-          <Btn onClick={onRestart}>音声最初へ</Btn>
-        </div>
-
-        {/* 速度 */}
-        <div className="mt-6">
-          <div className="text-center text-sm mb-2">{rate.toFixed(1)}倍</div>
-          <div className="flex items-center gap-3">
-            <Btn onClick={() => setRate((r) => Math.max(0.5, +(r - 0.1).toFixed(1)))}>遅</Btn>
-            <input
-              type="range"
-              min={0.5}
-              max={1.5}
-              step={0.05}
-              value={rate}
-              onChange={(e) => setRate(parseFloat(e.target.value))}
-              className="flex-1 accent-black"
-            />
-            <Btn onClick={() => setRate((r) => Math.min(1.5, +(r + 0.1).toFixed(1)))}>速</Btn>
-          </div>
-        </div>
-
-        {/* 補助表示 */}
-        <div className="mt-4 text-xs text-neutral-500">
-          <span>長さ: {duration ? formatTime(duration) : "--:--"}</span>
-        </div>
-      </div>
-
-      <div className="text-xs text-neutral-500">音源パス: <code className="bg-neutral-100 px-1 py-0.5 rounded">{src}</code></div>
+      <PlayerCard player={player} skips={[3]} />
     </div>
   );
 }
 
+/** 再生カード。ボタンの文字は、実際に鳴っているかどうかに合わせる */
+function PlayerCard({ player, title, skips }: { player: Player; title?: string; skips: number[] }) {
+  const { status, slow, rate, setRate, time, duration, toggle, retry, seekTo, seekBy } = player;
+  const label = status === "playing" ? "一時停止" : status === "loading" ? "読み込み中…" : "再生";
+  return (
+    <div className="rounded-2xl bg-white shadow p-5">
+      {title && <div className="font-semibold">{title}</div>}
+
+      <div className="mt-4 h-3 w-full rounded-full bg-neutral-200 overflow-hidden">
+        <div className="h-full bg-emerald-500" style={{ width: `${duration ? (time / duration) * 100 : 0}%` }} />
+      </div>
+      <div className="mt-2 text-xs text-neutral-500">
+        {formatTime(time)} ／ 長さ {duration ? formatTime(duration) : "--:--"}
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <Btn onClick={() => seekBy(-3)}>3秒前</Btn>
+        <Btn onClick={status === "error" ? retry : toggle} variant="solid" className="min-w-28">
+          {label}
+        </Btn>
+        {skips.map((s) => (
+          <Btn key={s} onClick={() => seekBy(s)}>{s}秒後</Btn>
+        ))}
+        <Btn onClick={() => seekTo(0)}>音声最初へ</Btn>
+      </div>
+
+      <div role="status">
+        {status === "loading" && (
+          <Notice action={slow ? retry : undefined}>
+            {slow ? "読み込みに時間がかかっています。電波を確かめてください。" : "音声を読み込んでいます…"}
+          </Notice>
+        )}
+        {status === "error" && (
+          <Notice error action={retry}>音声を再生できませんでした。電波を確かめて、もう一度試してください。</Notice>
+        )}
+      </div>
+
+      <div className="mt-6">
+        <div className="text-center text-sm mb-2">{formatRate(rate)}倍</div>
+        <div className="flex items-center gap-3">
+          <Btn onClick={() => setRate((r) => Math.max(0.5, +(r - 0.1).toFixed(2)))}>遅</Btn>
+          <input
+            type="range" min={0.5} max={1.5} step={0.05} value={rate} aria-label="速さ"
+            onChange={(e) => setRate(parseFloat(e.target.value))}
+            className="flex-1 min-w-0 accent-black"
+          />
+          <Btn onClick={() => setRate((r) => Math.min(1.5, +(r + 0.1).toFixed(2)))}>速</Btn>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Notice({ children, action, error }: { children: React.ReactNode; action?: () => void; error?: boolean }) {
+  return (
+    <div className={`mt-4 flex flex-wrap items-center gap-3 rounded-xl px-3 py-2 text-sm ${error ? "bg-red-50 text-red-800" : "bg-neutral-100 text-neutral-700"}`}>
+      <span>{children}</span>
+      {action && <Btn onClick={action}>もう一度試す</Btn>}
+    </div>
+  );
+}
+
+/** 0.6 → "0.6"、0.65 → "0.65" */
+function formatRate(rate: number) {
+  return rate.toFixed(2).replace(/0$/, "");
+}
+
 function formatTime(sec: number) {
-  if (!sec || !isFinite(sec)) return "--:--";
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
   return `${m}:${s.toString().padStart(2, "0")}`;
