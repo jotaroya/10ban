@@ -1,20 +1,31 @@
 "use client";
 import React, { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { BASE_PATH, Group, Hero, MoveRow, PlayerCard, SiteHeader } from "./ui";
+import { BASE_PATH, Group, Hero, MoveRow, PlayerCard, SiteHeader, SourceRow } from "./ui";
 import { PART_COUNT, TRACKS_PER_PART, range } from "./rounds";
 import { useAudioPlayer } from "./useAudioPlayer";
+import questionIndex from "./questionIndex.json";
 
 // ===============================================
 // リスニング10番勝負
 // 置き場所: 10ban/public/audio/リスニング10番勝負Part{1..5}/{part}-{1..10}.mp3
+// 問題ごとの音声: 10ban/public/audio/q/{part}-{回}/{id}.mp3（scripts/split-questions.mjs で作る）
 // ===============================================
 
 type Round = { part: number; track: number };
+type Question = { id: string; label: string; seconds: number };
+
+const FULL = "full"; // 1回分を通しで
 
 function buildSrc(part: number, track: number) {
   return `${BASE_PATH}/audio/リスニング10番勝負Part${part}/${part}-${track}.mp3`;
 }
+
+const buildQuestionSrc = (part: number, track: number, id: string) =>
+  `${BASE_PATH}/audio/q/${part}-${track}/${id}.mp3`;
+
+const questionsOf = ({ part, track }: Round) =>
+  (questionIndex as Record<string, Question[]>)[`${part}-${track}`] ?? [];
 
 /** 住所 /<Part>/<回>/ が、開いている回。紙のQRもこの住所を指すので変えない */
 function readRound(pathname: string): Round | null {
@@ -40,16 +51,32 @@ export function ListeningApp() {
   const pathname = usePathname();
   const round = readRound(pathname);
   const [last, setLast] = useState<Round | null>(null); // 最後に開いた回
+  const [selected, setSelected] = useState(FULL); // 今の回で選んでいる音声（通し か 問題）
   const player = useAudioPlayer();
   const { load, stop } = player;
 
   useEffect(() => {
     const r = readRound(pathname);
+    setSelected(FULL);
     if (r) {
       load(buildSrc(r.part, r.track));
       setLast(r);
     } else stop();
   }, [pathname, load, stop]);
+
+  const questions = round ? questionsOf(round) : [];
+  const current = questions.find((q) => q.id === selected);
+
+  // 選んでいる物をもう一度押すと、止める・続きから鳴らす
+  const select = (r: Round, id: string) => {
+    if (id === selected) {
+      if (player.status === "error") player.retry();
+      else player.toggle();
+      return;
+    }
+    setSelected(id);
+    load(id === FULL ? buildSrc(r.part, r.track) : buildQuestionSrc(r.part, r.track, id), true);
+  };
 
   return (
     <>
@@ -78,8 +105,19 @@ export function ListeningApp() {
           <>
             <PlayerCard
               player={player} skips={[3, 10]}
-              no={`Part ${round.part} 第${round.track}回`} title="1回分を 通しで"
+              no={`Part ${round.part} 第${round.track}回`} title={current?.label ?? "1回分を 通しで"}
             />
+            {questions.length > 0 && (
+              <Group title="問題ごとに 聞く" count="おすと すぐ 鳴ります" grid="n2">
+                <SourceRow label="1回分を 通しで 聞く" active={selected === FULL} status={player.status} onClick={() => select(round, FULL)} />
+                {questions.map((q) => (
+                  <SourceRow
+                    key={q.id} label={q.label} seconds={q.seconds}
+                    active={selected === q.id} status={player.status} onClick={() => select(round, q.id)}
+                  />
+                ))}
+              </Group>
+            )}
             <MoveRow onTop={goTop} onNext={() => goNext(round)} next="つぎの 回" />
           </>
         )}

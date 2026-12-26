@@ -10,11 +10,7 @@ export const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 export function SiteHeader({ name, onHome }: { name: string; onHome: () => void }) {
   return (
     <header>
-      <button type="button" className="home" onClick={onHome} aria-label="トップへ">
-        {/* eslint-disable-next-line @next/next/no-img-element -- 静的に書き出すので、そのまま置く */}
-        <img src={`${BASE_PATH}/kui/logo.png`} alt="学習空間" />
-      </button>
-      <span className="cr">{name}</span>
+      <button type="button" className="home" onClick={onHome}>{name}</button>
     </header>
   );
 }
