@@ -9,7 +9,7 @@ const basePath = pages ? "/10ban" : "";
 
 const nextConfig: NextConfig = {
   ...(pages ? { output: "export" as const, basePath } : {}),
-  ...(netlify ? { output: "export" as const } : {}),
+  ...(netlify ? { output: "export" as const, trailingSlash: true } : {}),
   env: { NEXT_PUBLIC_BASE_PATH: basePath },
 };
 
