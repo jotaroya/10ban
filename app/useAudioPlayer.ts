@@ -13,6 +13,7 @@ const SLOW_MS = 10_000;
 export function useAudioPlayer() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const resumeAt = useRef(0);
+  const spanEnd = useRef(0); // 1文だけ鳴らすときの、止める所（0なら最後まで）
   const [status, setStatus] = useState<PlayerStatus>("stopped");
   const [slow, setSlow] = useState(false);
   const [rate, setRate] = useState(1);
@@ -65,6 +66,7 @@ export function useAudioPlayer() {
       if (!a) return;
       a.pause();
       resumeAt.current = 0;
+      spanEnd.current = 0;
       a.src = nextSrc;
       if (play) start();
       else sync();
@@ -80,6 +82,7 @@ export function useAudioPlayer() {
   const toggle = useCallback(() => {
     const a = audioRef.current;
     if (!a) return;
+    spanEnd.current = 0;
     if (a.paused || a.ended) start();
     else stop();
   }, [start, stop]);
@@ -96,11 +99,38 @@ export function useAudioPlayer() {
     (sec: number) => {
       const a = audioRef.current;
       if (!a) return;
+      spanEnd.current = 0;
       a.currentTime = Math.max(0, Math.min(a.duration || Infinity, sec));
       sync();
     },
     [sync],
   );
+
+  /** src の from 秒から to 秒までだけを鳴らす */
+  const playSpan = useCallback(
+    (src: string, from: number, to: number) => {
+      const a = audioRef.current;
+      if (!a) return;
+      if (a.src !== new URL(src, location.href).href) load(src);
+      if (a.readyState >= HTMLMediaElement.HAVE_METADATA) a.currentTime = from;
+      else resumeAt.current = from; // 読み込めたら、そこから始める
+      spanEnd.current = to;
+      start();
+    },
+    [load, start],
+  );
+
+  // timeupdate は0.25秒おきで、次の文の頭まで鳴ってしまうので、細かく見て止める
+  useEffect(() => {
+    if (status !== "playing") return;
+    const timer = setInterval(() => {
+      const a = audioRef.current;
+      if (!a || !spanEnd.current || a.currentTime < spanEnd.current) return;
+      spanEnd.current = 0;
+      a.pause();
+    }, 30);
+    return () => clearInterval(timer);
+  }, [status]);
 
   const seekBy = useCallback(
     (delta: number) => seekTo((audioRef.current?.currentTime ?? 0) + delta),
@@ -131,7 +161,7 @@ export function useAudioPlayer() {
     onTimeUpdate: sync,
   };
 
-  return { audioProps, status, slow, rate, setRate, time, duration, load, stop, toggle, retry, seekTo, seekBy };
+  return { audioProps, status, slow, rate, setRate, time, duration, load, stop, toggle, retry, seekTo, seekBy, playSpan };
 }
 
 export type Player = ReturnType<typeof useAudioPlayer>;

@@ -3,7 +3,8 @@
   "git": {
     "deploymentEnabled": {
       "claude/project-thread-kzumdv": false,
-      "gh-pages": false
+      "gh-pages": false,
+      "claude/project-thread-7fycek": false
     }
   }
 }

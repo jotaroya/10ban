@@ -1,9 +1,11 @@
 "use client";
-import React, { useEffect, useState } from "react";
+import React, { Fragment, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { BASE_PATH, Group, Hero, MoveRow, PlayerCard, SiteHeader, SourceRow } from "./ui";
 import { PART_COUNT, TRACKS_PER_PART, range } from "./rounds";
 import { useAudioPlayer } from "./useAudioPlayer";
+import { KaisetsuPanel, useKaisetsu } from "./Kaisetsu";
+import kaisetsuIndex from "./kaisetsuIndex.json";
 import questionIndex from "./questionIndex.json";
 
 // ===============================================
@@ -52,12 +54,16 @@ export function ListeningApp() {
   const round = readRound(pathname);
   const [last, setLast] = useState<Round | null>(null); // 最後に開いた回
   const [selected, setSelected] = useState(FULL); // 今の回で選んでいる音声（通し か 問題）
+  const [opened, setOpened] = useState<string | null>(null); // 解説を開いている問題
+  const ksKey = round ? `${round.part}-${round.track}` : "";
+  const ks = useKaisetsu(kaisetsuIndex.includes(ksKey) ? ksKey : null, BASE_PATH);
   const player = useAudioPlayer();
   const { load, stop } = player;
 
   useEffect(() => {
     const r = readRound(pathname);
     setSelected(FULL);
+    setOpened(null);
     if (r) {
       load(buildSrc(r.part, r.track));
       setLast(r);
@@ -76,6 +82,11 @@ export function ListeningApp() {
     }
     setSelected(id);
     load(id === FULL ? buildSrc(r.part, r.track) : buildQuestionSrc(r.part, r.track, id), true);
+  };
+
+  const playLine = (r: Round) => (id: string, [from, to]: [number, number]) => {
+    setSelected(id);
+    player.playSpan(buildQuestionSrc(r.part, r.track, id), from, to);
   };
 
   return (
@@ -108,14 +119,33 @@ export function ListeningApp() {
               no={`Part ${round.part} 第${round.track}回`} title={current?.label ?? "1回分を 通しで"}
             />
             {questions.length > 0 && (
-              <Group title="問題ごとに 聞く" count="おすと すぐ 鳴ります" grid="n2">
+              <Group title={ks ? "問題ごとに 聞く・解説" : "問題ごとに 聞く"} count="おすと すぐ 鳴ります" grid="n2">
                 <SourceRow label="1回分を 通しで 聞く" active={selected === FULL} status={player.status} onClick={() => select(round, FULL)} />
-                {questions.map((q) => (
-                  <SourceRow
-                    key={q.id} label={q.label} seconds={q.seconds}
-                    active={selected === q.id} status={player.status} onClick={() => select(round, q.id)}
-                  />
-                ))}
+                {questions.map((q) => {
+                  const row = (
+                    <SourceRow
+                      key={q.id} label={q.label} seconds={q.seconds}
+                      active={selected === q.id} status={player.status} onClick={() => select(round, q.id)}
+                    />
+                  );
+                  if (!ks?.units[q.id]) return row;
+                  const open = opened === q.id;
+                  return (
+                    <Fragment key={q.id}>
+                      <div className="krow">
+                        {row}
+                        <button type="button" className="kbtn" aria-expanded={open} aria-label={`${q.label} の解説`} onClick={() => setOpened(open ? null : q.id)}>解説</button>
+                      </div>
+                      {open && (
+                        <KaisetsuPanel
+                          data={ks} unitId={q.id} picBase={`${BASE_PATH}/kaisetsu/pic/${ksKey}`} flagBase={ksKey}
+                          now={{ unit: selected, time: player.time, playing: player.status === "playing" }}
+                          playLine={playLine(round)} onClose={() => setOpened(null)}
+                        />
+                      )}
+                    </Fragment>
+                  );
+                })}
               </Group>
             )}
             <MoveRow onTop={goTop} onNext={() => goNext(round)} next="つぎの 回" />
