@@ -24,10 +24,12 @@ def number(n):
     if 1100 <= n < 2000: return number(n // 100) + (number(n % 100) if n % 100 else ["hundred"])
     if n < 1000: return [ONES[n // 100], "hundred"] + (["and"] + number(n % 100) if n % 100 else [])
     return number(n // 1000) + ["thousand"] + (number(n % 1000) if n % 1000 else [])
+ORD = dict(zip("1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 20 25".split(), "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth twentieth twenty-fifth".split()))
 FILL = ["question", "question one", "question two", "question three", "number one", "number two", "number three", "number four", "a", "b", "c"]
 
 def words(en):
-    t = en.lower().replace("’", "'").replace(" '", "'").replace("u.s.", "u s").replace("-", " ").replace("mr.", "mister").replace("mrs.", "missus")
+    t = re.sub(r"\b(\d+)(?:st|nd|rd|th)\b", lambda m: ORD.get(m[1], m[0]), en.lower()).replace("’", "'").replace(" '", "'").replace("u.s.", "u s").replace("-", " ").replace("mr.", "mister").replace("mrs.", "missus")
+    t = re.sub(r"\b\d{3} \d{4}\b", lambda m: " ".join("oh" if c == "0" else ONES[int(c)] for c in m[0] if c != " "), t)  # 電話番号は1けたずつ読む
     t = re.sub(r"(?<=\d),(?=\d)", "", t)
     return [x for w in re.findall(r"[a-z']+|\d+", t) for x in (["oh"] + number(int(w)) if w[0] == "0" and len(w) == 2 else number(int(w)) if w.isdigit() else [w.strip("'")]) if x]
 
@@ -66,6 +68,7 @@ def decoder(sents, grammar):
         p = say(dec, w)
         if not p: raise ValueError(f"辞書にない言葉: {w}（EXTRA に足す）")
         dec.add_word(w, p, True)
+    if any("oh" in s for s in sents): dec.add_word("oh(9)", "Z IH R OW", True)   # 0 は zero とも読む
     dec.add_jsgf_string("g", "#JSGF V1.0; grammar g; <fill> = " + " | ".join(FILL) + "; " + grammar)
     dec.activate_search("g")
     return dec
@@ -75,12 +78,16 @@ def hear(dec, pcm):
     return [(re.sub(r"\(\d+\)$", "", s.word), s.start_frame / 100, (s.end_frame + 1) / 100) for s in (dec.seg() or []) if s.word[0] not in "<[("]
 
 def align(job):
-    unit, path, sents, skip = job
+    unit, path, sents, skip, qs = job   # qs＝対話のあとの質問が始まる文の番号（対話2回→質問2回の形もためす）
     pcm = read(path)
     pcm = bytes(int(skip * 16000) * 2) + pcm[int(skip * 16000) * 2:]
     # 1. 台本の順に並べて、時刻を出す（1回読みか2回読みかも、ここで決まる）
     once = " [<fill>] ".join(" ".join(s) for s in sents)
-    segs = hear(decoder(sents, f"<all> = [<fill>] {once}; public <s> = <all> [<all>];"), pcm)
+    if qs:
+        A, B = [" [<fill>] ".join(" ".join(s) for s in x) for x in (sents[:qs], sents[qs:])]
+        rule = f"<a> = [<fill>] {A}; <b> = [<fill>] {B}; <f> = <fill>*; public <s> = <a> <b> <a> <b> | <a> <f> <a> <f> <b> <f> <b>;"
+    else: rule = f"<all> = [<fill>] {once}; public <s> = <all> [<all>];"
+    segs = hear(decoder(sents, rule), pcm)
     out, pos, reads = [[] for _ in sents], 0, 0
     names = [s[0] for s in segs]
     while True:
@@ -92,6 +99,14 @@ def align(job):
         if len(got) < len(sents): break
         for k, (i, n) in enumerate(got): out[k].append([segs[i][1], segs[i + n - 1][2]])
         reads += 1; pos = p
+    split = False
+    if not reads and qs:
+        N = len(sents); order = [*range(qs), *range(qs), *range(qs, N), *range(qs, N)]; p = 0
+        for k in order:
+            i = next((i for i in range(p, min(p + 60, len(names) - len(sents[k]) + 1)) if names[i:i + len(sents[k])] == sents[k]), None)
+            if i is None: break
+            out[k].append([segs[i][1], segs[i + len(sents[k]) - 1][2]]); p = i + len(sents[k])
+        else: reads = 2; split = True
     sil = silences(path)
     # 文の頭と終わりを、近くの無音に合わせる
     for spans in out:
@@ -100,7 +115,7 @@ def align(job):
             sp[0] = round(max(0, (min(st, key=lambda x: abs(x - sp[0])) if st else sp[0]) - .08), 2)
             sp[1] = round((min(en, key=lambda x: abs(x - sp[1])) if en else sp[1]) + .12, 2)
     # 2回とも同じ録音の回は、間隔がそろう。そのとき、そろわない文は、無音の切れ目に合う方の時刻を使う
-    if reads == 2:
+    if reads == 2 and not split:
         gaps = sorted(s[1][0] - s[0][0] for s in out)
         gap = gaps[len(gaps) // 2]
         if len(gaps) > 2 and sum(abs(g - gap) < .06 for g in gaps) > len(gaps) * .65:
@@ -129,7 +144,8 @@ if __name__ == "__main__":
             line[1] = [c.split("|") for c in line[1].split(" / ")]
         spoken = [w for w in (words(" ".join(c[1] for c in l[1])) for l in v["lines"]) if w]
         if not spoken: continue
-        jobs.append((u, f"{folder}/{u}.mp3", spoken, v.pop("from", 0)))
+        q = next((i for i, l in enumerate(v["lines"]) if re.match(r"Q(uestion)?\b", l[0])), 0)
+        jobs.append((u, f"{folder}/{u}.mp3", spoken, v.pop("from", 0), q))
     bad = 0
     with ProcessPoolExecutor(int(os.environ.get("JOBS", 0)) or None) as ex:
         for u, reads, spans, ng in ex.map(align, sorted(jobs, key=lambda j: -len(j[2]))):
