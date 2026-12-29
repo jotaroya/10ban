@@ -11,6 +11,8 @@ from pocketsphinx import Decoder, Config
 
 EXTRA = {  # 辞書にない名前
     "maina": "M AY N AH", "masato": "M AH S AA T OW", "akiko": "AH K IY K OW",
+    "l": "EH L", "z": "Z IY", "e": "IY",
+    "flowerpots": "F L AW ER P AA T S", "good-by": "G UH D B AY",
 }
 ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
 TENS = "- - twenty thirty forty fifty sixty seventy eighty ninety".split()
@@ -27,7 +29,7 @@ FILL = ["question", "question one", "question two", "question three", "number on
 def words(en):
     t = en.lower().replace("’", "'").replace(" '", "'").replace("u.s.", "u s").replace("-", " ").replace("mr.", "mister").replace("mrs.", "missus")
     t = re.sub(r"(?<=\d),(?=\d)", "", t)
-    return [x for w in re.findall(r"[a-z']+|\d+", t) for x in (number(int(w)) if w.isdigit() else [w.strip("'")]) if x]
+    return [x for w in re.findall(r"[a-z']+|\d+", t) for x in (["oh"] + number(int(w)) if w[0] == "0" and len(w) == 2 else number(int(w)) if w.isdigit() else [w.strip("'")]) if x]
 
 def romaji(w):
     """日本語の名前・言葉（keiko、furoshiki など）の読みを、つづりから作る。日本語のつづりでなければ None"""
@@ -97,11 +99,11 @@ def align(job):
             st = [e for s, e in sil if abs(e - sp[0]) < .35]; en = [s for s, e in sil if abs(s - sp[1]) < .35]
             sp[0] = round(max(0, (min(st, key=lambda x: abs(x - sp[0])) if st else sp[0]) - .08), 2)
             sp[1] = round((min(en, key=lambda x: abs(x - sp[1])) if en else sp[1]) + .12, 2)
-    # 1回目と2回目は同じ録音なので、間隔はそろう。そろわない文は、無音の切れ目に合う方の時刻を使う
+    # 2回とも同じ録音の回は、間隔がそろう。そのとき、そろわない文は、無音の切れ目に合う方の時刻を使う
     if reads == 2:
         gaps = sorted(s[1][0] - s[0][0] for s in out)
         gap = gaps[len(gaps) // 2]
-        if sum(abs(g - gap) < .15 for g in gaps) * 2 > len(gaps):
+        if len(gaps) > 2 and sum(abs(g - gap) < .06 for g in gaps) > len(gaps) * .65:
             def off(sp): return min([abs(sp[0] + .08 - e) for _, e in sil] + [9]) + min([abs(sp[1] - .12 - s) for s, _ in sil] + [9])
             for sp in out:
                 other = [round(x - gap, 2) for x in sp[1]]
@@ -113,7 +115,8 @@ def align(job):
     ng = []
     for k, spans in enumerate(out):
         for a, b in spans:
-            h = [s[0] for s in hear(free, pcm[int(a * 16000) * 2:int(b * 16000) * 2])]
+            cut = pcm[int(a * 16000) * 2:int(b * 16000) * 2]
+            h = [s[0] for s in hear(free, cut)] if len(cut) > 3200 else []
             if h != sents[k]: ng.append(f"{a}-{b}秒 台本「{' '.join(sents[k])}」→「{' '.join(h)}」")
     return unit, reads, out, ng
 
@@ -125,6 +128,7 @@ if __name__ == "__main__":
         for line in v["lines"]:
             line[1] = [c.split("|") for c in line[1].split(" / ")]
         spoken = [w for w in (words(" ".join(c[1] for c in l[1])) for l in v["lines"]) if w]
+        if not spoken: continue
         jobs.append((u, f"{folder}/{u}.mp3", spoken, v.pop("from", 0)))
     bad = 0
     with ProcessPoolExecutor(int(os.environ.get("JOBS", 0)) or None) as ex:

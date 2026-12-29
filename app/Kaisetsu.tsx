@@ -53,7 +53,8 @@ export function KaisetsuPanel({ data, unitId, picBase, now, playLine, onClose }:
       {unit.qs.map((q) => (
         <Question key={q.no} q={q} data={data} picBase={picBase} now={now} playLine={playLine} />
       ))}
-      <Script unit={unit} unitId={unitId} now={now} playLine={playLine} />
+      {/* 質問が日本語だけの問題には、英文がない */}
+      {unit.lines.length > 0 && <Script unit={unit} unitId={unitId} now={now} playLine={playLine} />}
       {unit.qs.length > 0 && <p className="ks-note">★は、AIが判定した難しさの目安です（10段階）。</p>}
       <button type="button" className="ks-close" onClick={onClose}>解説を とじる</button>
     </section>
