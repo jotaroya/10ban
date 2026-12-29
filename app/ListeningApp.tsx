@@ -138,7 +138,7 @@ export function ListeningApp() {
                       </div>
                       {open && (
                         <KaisetsuPanel
-                          data={ks} unitId={q.id} picBase={`${BASE_PATH}/kaisetsu/pic/${ksKey}`} flagBase={ksKey}
+                          data={ks} unitId={q.id} picBase={`${BASE_PATH}/kaisetsu/pic/${ksKey}`}
                           now={{ unit: selected, time: player.time, playing: player.status === "playing" }}
                           playLine={playLine(round)} onClose={() => setOpened(null)}
                         />
